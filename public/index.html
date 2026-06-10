@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PixelPlace — canvas colaborativo</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header id="topbar">
+    <div id="logo">Pixel<span>Place</span></div>
+    <div id="coords">— , —</div>
+    <div id="online" title="usuários conectados"><span class="dot"></span><span id="online-count">0</span> online</div>
+    <input id="nick" maxlength="24" placeholder="seu nick" autocomplete="off">
+    <button id="btn-timelapse">⏱ Timelapse</button>
+  </header>
+
+  <main id="stage">
+    <canvas id="board"></canvas>
+    <div id="tooltip" hidden></div>
+    <div id="conn-overlay" hidden><div class="conn-box">reconectando…</div></div>
+  </main>
+
+  <footer id="bottombar">
+    <div id="cooldown" hidden>
+      <div id="cooldown-fill"></div>
+      <span id="cooldown-text"></span>
+    </div>
+    <div id="palette"></div>
+  </footer>
+
+  <div id="timelapse-modal" hidden>
+    <div class="tl-box">
+      <div class="tl-head">
+        <span>⏱ Timelapse do canvas</span>
+        <button id="tl-close">×</button>
+      </div>
+      <canvas id="tl-canvas"></canvas>
+      <div class="tl-controls">
+        <button id="tl-play">▶</button>
+        <input id="tl-slider" type="range" min="0" max="0" value="0">
+        <span id="tl-counter">0 / 0</span>
+        <div class="tl-speeds">
+          <button data-speed="1" class="active">1×</button>
+          <button data-speed="4">4×</button>
+          <button data-speed="16">16×</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" hidden></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
