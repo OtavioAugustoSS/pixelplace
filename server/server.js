@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { PALETTE, inBounds, isValidColor, setPixel, encodeSnapshot } from './canvas.js';
 import { createCooldown, tryAcquire, prune } from './cooldown.js';
-import { createStore, appendPixel, loadState, saveSnapshot, readHistory } from './store.js';
+import { createStore, appendPixel, loadState, saveSnapshot, readHistory, repairLog, closeStore } from './store.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -18,11 +18,15 @@ const DATA_DIR = process.env.DATA_DIR ?? join(__dirname, '..', 'data');
 const SNAPSHOT_INTERVAL_MS = 60_000;
 
 const store = createStore(DATA_DIR, { width: WIDTH, height: HEIGHT });
+repairLog(store); // sana linha parcial deixada por um crash antes de qualquer append
 const loaded = loadState(store);
 const canvas = loaded.canvas;
 const meta = loaded.meta;
 let entryCount = loaded.entryCount;
 let snapshotCount = entryCount;
+// histórico em memória (alimenta /api/history e o timelapse) — evita reler+parsear
+// o log inteiro de forma síncrona a cada request, que bloquearia o event loop
+const history = readHistory(store);
 const cooldown = createCooldown(COOLDOWN_MS);
 
 const app = express();
@@ -31,11 +35,15 @@ app.get('/api/config', (_req, res) => {
   res.json({ width: WIDTH, height: HEIGHT, palette: PALETTE, cooldownMs: COOLDOWN_MS });
 });
 app.get('/api/history', (_req, res) => {
-  res.json(readHistory(store));
+  res.json(history);
 });
 
 const server = createServer(app);
-const wss = new WebSocketServer({ server });
+// maxPayload baixo: mensagens legítimas têm poucas dezenas de bytes;
+// frames gigantes só serviriam para DoS de memória
+const wss = new WebSocketServer({ server, maxPayload: 64 * 1024 });
+// erro a nível de servidor não pode derrubar o processo
+wss.on('error', (err) => console.error('wss error:', err.message));
 
 function broadcast(obj) {
   const msg = JSON.stringify(obj);
@@ -49,6 +57,9 @@ wss.on('connection', (ws) => {
   ws.nick = 'anônimo';
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
+  // CRÍTICO: sem este handler, um frame malformado (UTF-8 inválido, RSV setado,
+  // close frame inválido) emitiria 'error' sem listener e mataria o processo inteiro
+  ws.on('error', (err) => console.error('ws error:', err.message));
 
   ws.send(encodeSnapshot(canvas), { binary: true });
   ws.send(JSON.stringify({
@@ -93,9 +104,11 @@ wss.on('connection', (ws) => {
         return;
       }
       const ts = Date.now();
+      const entry = { x, y, color, user: ws.userId, nick: ws.nick, ts };
       setPixel(canvas, x, y, color);
       meta.set(`${x},${y}`, { user: ws.userId, nick: ws.nick, ts });
-      appendPixel(store, { x, y, color, user: ws.userId, nick: ws.nick, ts });
+      appendPixel(store, entry);
+      history.push(entry);
       entryCount++;
       broadcast({ type: 'pixel', x, y, color, user: ws.userId, nick: ws.nick, ts });
       ws.send(JSON.stringify({ type: 'ack', cooldownMs: COOLDOWN_MS }));
@@ -128,6 +141,7 @@ function shutdown() {
   clearInterval(heartbeat);
   clearInterval(snapshotTimer);
   if (entryCount > snapshotCount) saveSnapshot(store, canvas, entryCount);
+  closeStore(store);
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 1000).unref();
 }

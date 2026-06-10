@@ -48,6 +48,12 @@ function onHello(msg) {
     paletteBuilt = true;
     ui.initPalette(msg.palette, (c) => { selectedColor = c; });
   }
+  // dimensões mudaram entre reconexões (servidor reiniciou com CANVAS_W/H diferente):
+  // a view e a paleta antigas ficariam inconsistentes — um reload recupera tudo
+  if (view && (view.width !== msg.width || view.height !== msg.height)) {
+    location.reload();
+    return;
+  }
   if (!view) {
     view = createView({
       canvas: document.getElementById('board'),
@@ -60,7 +66,7 @@ function onHello(msg) {
     window.__pixelplace.view = view;
   }
   if (pendingSnapshot) {
-    view.setAll(pendingSnapshot.data);
+    applySnapshot(pendingSnapshot);
     pendingSnapshot = null;
   }
   ui.setConnected(true);
@@ -79,7 +85,10 @@ function handleHover(cell, clientX, clientY) {
   ui.setCoords(cell);
   clearTimeout(hoverTimer);
   ui.hideTooltip();
-  if (!cell) return;
+  if (!cell) {
+    lastHoverPos = null; // sem isto, um 'who' em trânsito reabriria um tooltip órfão
+    return;
+  }
   lastHoverPos = { clientX, clientY, cell };
   hoverTimer = setTimeout(() => send({ type: 'who', x: cell.x, y: cell.y }), 350);
 }
@@ -97,11 +106,20 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
+function applySnapshot(snap) {
+  // só aplica se a view casa com as dimensões do snapshot; se não, espera o
+  // hello recriar a view (e fica como pendingSnapshot)
+  if (view && view.width === snap.width && view.height === snap.height) {
+    view.setAll(snap.data);
+    return true;
+  }
+  return false;
+}
+
 function handleMessage(ev) {
   if (ev.data instanceof ArrayBuffer) {
     const snap = decodeSnapshot(ev.data);
-    if (view) view.setAll(snap.data);
-    else pendingSnapshot = snap;
+    if (!applySnapshot(snap)) pendingSnapshot = snap;
     return;
   }
   let msg;

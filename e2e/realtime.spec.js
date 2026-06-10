@@ -6,6 +6,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createConnection } from 'node:net';
+import { createHash } from 'node:crypto';
 import { chromium } from 'playwright';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -37,6 +39,30 @@ function startServer(dataDir) {
     });
     proc.on('exit', (code) => reject(new Error(`servidor saiu cedo (code ${code})`)));
     setTimeout(() => reject(new Error('timeout subindo servidor')), 8000);
+  });
+}
+
+// Faz o handshake WebSocket por um socket TCP cru e envia um frame com o bit RSV1
+// setado (inválido sem extensão negociada) — o ws emite 'error'; sem handler, mataria o processo.
+function sendRawMalformedFrame() {
+  return new Promise((resolve) => {
+    const sock = createConnection(PORT, 'localhost', () => {
+      const key = createHash('sha1').update('e2e').digest('base64');
+      sock.write(
+        `GET / HTTP/1.1\r\nHost: localhost:${PORT}\r\nUpgrade: websocket\r\n` +
+        `Connection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`,
+      );
+    });
+    let handshaken = false;
+    sock.on('data', () => {
+      if (handshaken) return;
+      handshaken = true;
+      // FIN(1) RSV1(1) opcode text(0x1) = 0xC1; MASK(1)+len 1; máscara 4B; 1B payload
+      sock.write(Buffer.from([0xc1, 0x81, 0x00, 0x00, 0x00, 0x00, 0x41]));
+      setTimeout(() => { sock.destroy(); resolve(); }, 200);
+    });
+    sock.on('error', () => resolve());
+    setTimeout(() => { sock.destroy(); resolve(); }, 2000);
   });
 }
 
@@ -170,6 +196,16 @@ try {
     return window.__pixelplace.getCell(70, 70);
   });
   check('servidor rejeita coordenadas/cores inválidas e json lixo', hostil === 0);
+
+  // regressão do achado CRÍTICO da revisão: frame WS malformado (RSV1 setado)
+  // não pode derrubar o processo. Envia bytes crus por um socket TCP cru.
+  console.log('# resiliência a frame WebSocket malformado (regressão)');
+  await sendRawMalformedFrame();
+  await alice.waitForTimeout(400);
+  const aindaVivo = await fetch(`${URL}/api/config`).then((r) => r.ok).catch(() => false);
+  check('servidor sobrevive a frame malformado (não cai)', aindaVivo);
+  check('clientes continuam conectados após o frame malformado',
+    await alice.evaluate(() => window.__pixelplace.ready));
 } finally {
   await browser.close();
   server.kill('SIGTERM');

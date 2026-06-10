@@ -13,14 +13,33 @@ export function createView({ canvas, width, height, palette, onCellClick, onHove
   let renderQueued = false;
   let dpr = window.devicePixelRatio || 1;
 
+  function syncBackingStore() {
+    canvas.width = Math.round(stage.clientWidth * dpr);
+    canvas.height = Math.round(stage.clientHeight * dpr);
+  }
+
+  // fit-and-center: só no boot
   function fitToStage() {
     const w = stage.clientWidth;
     const h = stage.clientHeight;
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
+    syncBackingStore();
     state.scale = Math.min(w / width, h / height) * 0.9;
     state.ox = (w - width * state.scale) / 2;
     state.oy = (h - height * state.scale) / 2;
+    requestRender();
+  }
+
+  // resize/DPR: atualiza o backing store mas PRESERVA o viewport do usuário,
+  // re-ancorando no ponto de mundo que estava no centro antes do resize
+  function handleResize() {
+    const prevW = canvas.width / dpr;
+    const prevH = canvas.height / dpr;
+    const worldCx = (prevW / 2 - state.ox) / state.scale;
+    const worldCy = (prevH / 2 - state.oy) / state.scale;
+    dpr = window.devicePixelRatio || 1;
+    syncBackingStore();
+    state.ox = stage.clientWidth / 2 - worldCx * state.scale;
+    state.oy = stage.clientHeight / 2 - worldCy * state.scale;
     requestRender();
   }
 
@@ -158,10 +177,7 @@ export function createView({ canvas, width, height, palette, onCellClick, onHove
     requestRender();
   }, { passive: false });
 
-  window.addEventListener('resize', () => {
-    dpr = window.devicePixelRatio || 1;
-    fitToStage();
-  });
+  window.addEventListener('resize', handleResize);
 
   fitToStage();
 
@@ -174,6 +190,8 @@ export function createView({ canvas, width, height, palette, onCellClick, onHove
   }
 
   return {
+    width,
+    height,
     setAll,
     setCell,
     getCell: (x, y) => cells[y * width + x],

@@ -55,6 +55,11 @@ export async function openTimelapse({ width, height, palette }) {
     raf = requestAnimationFrame(tick);
   }
 
+  // speed reseta a 1× a cada abertura; sincroniza o destaque dos botões
+  for (const b of document.querySelectorAll('.tl-speeds button')) {
+    b.classList.toggle('active', b.dataset.speed === '1');
+  }
+
   slider.max = total;
   reset();
   seek(total); // abre mostrando o estado atual

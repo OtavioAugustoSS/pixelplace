@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, appendFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import {
   createStore,
   appendPixel,
   readHistory,
   loadState,
   saveSnapshot,
+  repairLog,
 } from '../server/store.js';
 import { getPixel } from '../server/canvas.js';
 
@@ -71,6 +73,37 @@ test('loadState ignora entradas inválidas no log (fora dos limites / cor invál
   const { canvas, meta } = loadState(store);
   assert.equal(getPixel(canvas, 1, 1), 4);
   assert.equal(meta.size, 1);
+  rmSync(store.dir, { recursive: true, force: true });
+});
+
+test('repairLog trunca linha parcial no fim (sem newline) preservando as completas', () => {
+  const store = tempStore();
+  appendPixel(store, { x: 1, y: 1, color: 2, user: 'u1', nick: 'A', ts: 1 });
+  appendPixel(store, { x: 2, y: 2, color: 3, user: 'u1', nick: 'A', ts: 2 });
+  // simula crash no meio de um append: cauda parcial sem '\n'
+  appendFileSync(store.logPath, '{"x":3,"y":3,"color":4,"user":"u1"');
+  const removed = repairLog(store);
+  assert.equal(removed, true);
+  // arquivo agora termina em '\n' e o próximo append não funde com a cauda
+  assert.equal(readFileSync(store.logPath, 'utf8').endsWith('\n'), true);
+  appendPixel(store, { x: 5, y: 5, color: 6, user: 'u2', nick: 'B', ts: 5 });
+  const history = readHistory(store);
+  assert.equal(history.length, 3);
+  assert.deepEqual(history.map((e) => e.x), [1, 2, 5]);
+  rmSync(store.dir, { recursive: true, force: true });
+});
+
+test('repairLog é no-op quando o log já termina em newline', () => {
+  const store = tempStore();
+  appendPixel(store, { x: 1, y: 1, color: 2, user: 'u1', nick: 'A', ts: 1 });
+  assert.equal(repairLog(store), false);
+  assert.equal(readHistory(store).length, 1);
+  rmSync(store.dir, { recursive: true, force: true });
+});
+
+test('repairLog é no-op quando o log não existe', () => {
+  const store = tempStore();
+  assert.equal(repairLog(store), false);
   rmSync(store.dir, { recursive: true, force: true });
 });
 

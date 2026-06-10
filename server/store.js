@@ -3,7 +3,14 @@ import {
   appendFileSync,
   readFileSync,
   writeFileSync,
+  renameSync,
+  openSync,
+  writeSync,
+  closeSync,
+  fstatSync,
+  ftruncateSync,
   existsSync,
+  statSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -23,11 +30,45 @@ export function createStore(dir, { width = 256, height = 256 } = {}) {
     snapPath: join(dir, 'snapshot.bin'),
     width,
     height,
+    fd: null,
   };
 }
 
+// Repara uma linha parcial deixada por um crash no meio de um append:
+// se o log não termina em '\n', trunca até o último '\n' (descartando a cauda
+// incompleta) para que o próximo append não se funda com ela. Retorna true se reparou.
+export function repairLog(store) {
+  if (!existsSync(store.logPath)) return false;
+  const size = statSync(store.logPath).size;
+  if (size === 0) return false;
+  const buf = readFileSync(store.logPath);
+  if (buf[buf.length - 1] === 0x0a) return false; // já termina em '\n'
+  const lastNl = buf.lastIndexOf(0x0a);
+  const fd = openSync(store.logPath, 'r+');
+  try {
+    ftruncateSync(fd, lastNl + 1); // mantém tudo até e incluindo o último '\n'
+  } finally {
+    closeSync(fd);
+  }
+  store.fd = null; // força reabertura do fd de append na próxima escrita
+  return true;
+}
+
+function ensureFd(store) {
+  if (store.fd == null) store.fd = openSync(store.logPath, 'a');
+  return store.fd;
+}
+
 export function appendPixel(store, entry) {
-  appendFileSync(store.logPath, JSON.stringify(entry) + '\n');
+  // fd persistente evita open/write/close por pixel (caro no NTFS)
+  writeSync(ensureFd(store), JSON.stringify(entry) + '\n');
+}
+
+export function closeStore(store) {
+  if (store.fd != null) {
+    closeSync(store.fd);
+    store.fd = null;
+  }
 }
 
 export function readHistory(store) {
@@ -50,7 +91,11 @@ export function saveSnapshot(store, canvas, entryCount) {
   const buf = new Uint8Array(4 + snap.length);
   new DataView(buf.buffer).setUint32(0, entryCount, true);
   buf.set(snap, 4);
-  writeFileSync(store.snapPath, buf);
+  // write atômico: grava no .tmp e renomeia por cima — um crash no meio
+  // nunca destrói o snapshot bom anterior (rename é atômico no mesmo FS)
+  const tmp = store.snapPath + '.tmp';
+  writeFileSync(tmp, buf);
+  renameSync(tmp, store.snapPath);
 }
 
 export function loadState(store) {
