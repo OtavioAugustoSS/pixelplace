@@ -1,24 +1,57 @@
 const $ = (id) => document.getElementById(id);
 
+// nomes legíveis das 32 cores (na ordem da paleta) — acessibilidade: permite
+// identificar a cor pelo nome, não só pela aparência
+export const PALETTE_NAMES = [
+  'branco', 'cinza claro', 'cinza', 'cinza escuro',
+  'rosa', 'vermelho', 'laranja', 'marrom',
+  'amarelo', 'verde claro', 'verde', 'ciano',
+  'azul', 'azul vivo', 'lilás', 'roxo',
+  'preto', 'vinho', 'carmim', 'vermelhão',
+  'âmbar', 'creme', 'teal', 'esmeralda',
+  'verde-limão', 'azul-marinho', 'ciano claro', 'índigo',
+  'azul-lavanda', 'rosa-choque', 'salmão', 'ocre',
+];
+
 export function initPalette(palette, onSelect) {
   const el = $('palette');
+  const nameEl = $('color-name');
   let selected = 5; // vermelho da paleta clássica como cor inicial
-  const swatches = palette.map((hex, i) => {
+  let swatches = [];
+
+  function showName(i) {
+    if (nameEl) nameEl.textContent = PALETTE_NAMES[i] ? `cor: ${PALETTE_NAMES[i]}` : '';
+  }
+
+  // seleciona uma cor (por clique, atalho de tecla ou conta-gotas)
+  function select(i) {
+    if (i < 0 || i >= swatches.length) return;
+    if (i !== selected) {
+      swatches[selected]?.classList.remove('selected');
+      selected = i;
+      swatches[i].classList.add('selected');
+      onSelect(i);
+    }
+    showName(i);
+  }
+
+  swatches = palette.map((hex, i) => {
     const b = document.createElement('button');
     b.className = 'swatch' + (i === selected ? ' selected' : '');
     b.style.background = hex;
-    b.title = hex;
+    const nm = PALETTE_NAMES[i] ? `${PALETTE_NAMES[i]} (${hex})` : hex;
+    // as 10 primeiras cores têm atalho de tecla 1–9, 0
+    b.title = i < 10 ? `${nm} — tecla ${(i + 1) % 10}` : nm;
+    b.setAttribute('aria-label', PALETTE_NAMES[i] || hex);
     b.dataset.color = i;
-    b.addEventListener('click', () => {
-      swatches[selected].classList.remove('selected');
-      selected = i;
-      b.classList.add('selected');
-      onSelect(i);
-    });
+    b.addEventListener('click', () => select(i));
     el.appendChild(b);
     return b;
   });
+
   onSelect(selected);
+  showName(selected);
+  return select; // permite seleção externa (atalhos/conta-gotas)
 }
 
 let cooldownTimer = null;

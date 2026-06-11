@@ -49,7 +49,7 @@ function sendRawMalformedFrame() {
     const sock = createConnection(PORT, 'localhost', () => {
       const key = createHash('sha1').update('e2e').digest('base64');
       sock.write(
-        `GET / HTTP/1.1\r\nHost: localhost:${PORT}\r\nUpgrade: websocket\r\n` +
+        `GET /?room=principal HTTP/1.1\r\nHost: localhost:${PORT}\r\nUpgrade: websocket\r\n` +
         `Connection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`,
       );
     });
@@ -66,10 +66,10 @@ function sendRawMalformedFrame() {
   });
 }
 
-async function newClient(browser, nick) {
+async function newClient(browser, nick, room = 'principal') {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
-  await page.goto(URL);
+  await page.goto(`${URL}/?room=${room}`);
   await page.waitForFunction(() => window.__pixelplace?.ready, null, { timeout: 8000 });
   await page.fill('#nick', nick);
   await page.locator('#nick').blur();
@@ -110,7 +110,7 @@ try {
   console.log('# carga e estado inicial');
   const alice = await newClient(browser, 'Alice');
   const config = await alice.evaluate(() => window.__pixelplace.config);
-  check('app fica pronto e recebe config', config.width === 256 && config.palette.length === 16);
+  check('app fica pronto e recebe config', config.width === 512 && config.palette.length === 32);
   check('canvas inicial em branco', await alice.evaluate(() => window.__pixelplace.getCell(40, 40)) === 0);
 
   console.log('# pintura e cooldown');
@@ -137,6 +137,53 @@ try {
   check('pixel da Carol propaga', true);
   check('cooldowns independentes: Bob pinta logo após Carol', await paint(bob, 64, 60, 8));
 
+  console.log('# presença: lista de online + cursores ao vivo');
+  await alice.waitForFunction(() => document.querySelectorAll('#players .player').length === 3, null, { timeout: 4000 });
+  const nicks = await alice.evaluate(() => [...document.querySelectorAll('#players .player-nick')].map((e) => e.textContent));
+  check('painel lista os 3 jogadores (incl. "você")',
+    nicks.length === 3 && nicks.some((n) => n.includes('você')) && nicks.some((n) => n.includes('Bob')) && nicks.some((n) => n.includes('Carol')),
+    `→ ${JSON.stringify(nicks)}`);
+  const bobPos = await bob.evaluate(() => window.__pixelplace.cellToScreen(80, 80));
+  await bob.mouse.move(bobPos.x, bobPos.y);
+  await bob.mouse.move(bobPos.x + 1, bobPos.y + 1); // garante um pointermove
+  await alice.waitForFunction(
+    () => [...document.querySelectorAll('.remote-cursor .rc-name')].some((e) => e.textContent.includes('Bob')),
+    null, { timeout: 4000 },
+  );
+  check('cursor ao vivo do Bob aparece para a Alice', true);
+
+  console.log('# polimento: minimapa, atalhos de cor e conta-gotas');
+  check('minimapa renderizado', await alice.evaluate(() => {
+    const c = document.querySelector('.minimap canvas');
+    return !!c && c.width > 0 && c.height > 0;
+  }));
+  await alice.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: '3' })));
+  check('atalho de tecla "3" seleciona a 3ª cor (índice 2)',
+    await alice.evaluate(() => document.querySelector('.swatch.selected')?.dataset.color) === '2');
+  const eyePos = await alice.evaluate(() => window.__pixelplace.cellToScreen(40, 40));
+  await alice.mouse.move(eyePos.x, eyePos.y);
+  await alice.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'i' })));
+  check('conta-gotas (tecla i) pega a cor do pixel sob o cursor (vermelho 5)',
+    await alice.evaluate(() => document.querySelector('.swatch.selected')?.dataset.color) === '5');
+
+  console.log('# acessibilidade: daltonismo + nome da cor');
+  const dsel = await alice.evaluate(() => {
+    const s = document.getElementById('dalton-mode');
+    s.value = 'deuteranopia';
+    s.dispatchEvent(new Event('change'));
+    return {
+      filter: document.getElementById('game').style.filter,
+      saved: localStorage.getItem('pp-dalton'),
+      modos: s.options.length,
+    };
+  });
+  check('seletor de daltonismo aplica o filtro de correção', dsel.filter.includes('dalton-deuteranopia'), `→ ${dsel.filter}`);
+  check('o modo escolhido é salvo (localStorage)', dsel.saved === 'deuteranopia');
+  check('seletor tem os 4 modos (nenhum + 3 tipos)', dsel.modos === 4);
+  await alice.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: '9' }))); // índice 8 = amarelo
+  check('mostra o nome da cor selecionada', (await alice.evaluate(() => document.getElementById('color-name').textContent)).includes('amarelo'));
+  await alice.evaluate(() => { const s = document.getElementById('dalton-mode'); s.value = 'none'; s.dispatchEvent(new Event('change')); });
+
   console.log('# tooltip de autoria');
   const hp = await alice.evaluate(() => window.__pixelplace.cellToScreen(60, 60));
   await alice.mouse.move(hp.x, hp.y);
@@ -159,7 +206,7 @@ try {
   ));
 
   console.log('# timelapse');
-  const hist = await (await fetch(`${URL}/api/history`)).json();
+  const hist = await (await fetch(`${URL}/api/history?room=principal`)).json();
   check('histórico tem todos os eventos', hist.length >= 5, `→ ${hist.length}`);
   await alice.click('#btn-timelapse');
   await alice.waitForFunction(() => /\d+ \/ \d+/.test(document.getElementById('tl-counter').textContent), null, { timeout: 5000 });
@@ -184,9 +231,80 @@ try {
   });
   check('timelapse no fim mostra (40,40) vermelho #e50000', tN.join() === '229,0,0', `→ rgb(${tN})`);
 
+  console.log('# salas isoladas (lobby + criação + isolamento)');
+  const nova = await (await fetch(`${URL}/api/rooms`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'sala teste', width: 256, height: 256, bg: 0 }),
+  })).json();
+  check('cria sala via API e recebe id', !!nova.id, `→ ${JSON.stringify(nova)}`);
+  const dave = await newClient(browser, 'Dave', nova.id);
+  const daveCfg = await dave.evaluate(() => window.__pixelplace.config);
+  check('nova sala é 256² e independente', daveCfg.width === 256 && daveCfg.roomId === nova.id, `→ ${JSON.stringify({ w: daveCfg.width, id: daveCfg.roomId })}`);
+  check('nova sala começa em branco em (40,40)', await dave.evaluate(() => window.__pixelplace.getCell(40, 40)) === 0);
+  check('pinta (40,40) azul na nova sala', await paint(dave, 40, 40, 13));
+  await dave.waitForTimeout(150);
+  check('pixel da nova sala NÃO vaza pra principal (segue vermelho cor 5)',
+    await alice.evaluate(() => window.__pixelplace.getCell(40, 40)) === 5);
+  const lista = await (await fetch(`${URL}/api/rooms`)).json();
+  check('lobby lista principal + a nova sala',
+    lista.length >= 2 && lista.some((r) => r.id === 'principal') && lista.some((r) => r.id === nova.id),
+    `→ ${lista.map((r) => r.id).join(',')}`);
+  await dave.close();
+
+  console.log('# template compartilhado');
+  const tplRoom = await (await fetch(`${URL}/api/rooms`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'tpl', width: 64, height: 64, bg: 0 }),
+  })).json();
+  const eve = await newClient(browser, 'Eve', tplRoom.id);
+  check('cliente entra sem template ativo', await eve.evaluate(() => window.__pixelplace.getTemplateActive()) === false);
+  const tplBytes = new Uint8Array(64 * 64).fill(5); // template inteiro vermelho
+  const post = await fetch(`${URL}/api/rooms/${tplRoom.id}/template`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/octet-stream' },
+    body: tplBytes,
+  });
+  check('POST do template aceito', post.ok, `→ status ${post.status}`);
+  await eve.waitForFunction(() => window.__pixelplace.getTemplateActive() === true, null, { timeout: 3000 });
+  check('template aparece pro cliente conectado em tempo real', true);
+  const frank = await newClient(browser, 'Frank', tplRoom.id);
+  await frank.waitForFunction(() => window.__pixelplace.getTemplateActive() === true, null, { timeout: 3000 });
+  check('quem entra depois já recebe o template (via hello)', true);
+  await fetch(`${URL}/api/rooms/${tplRoom.id}/template/clear`, { method: 'POST' });
+  await eve.waitForFunction(() => window.__pixelplace.getTemplateActive() === false, null, { timeout: 3000 });
+  check('limpar template propaga em tempo real', true);
+  await eve.close();
+  await frank.close();
+
+  console.log('# gerenciar salas: renomear + excluir');
+  const ren = await fetch(`${URL}/api/rooms/${tplRoom.id}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'tpl renomeada' }),
+  });
+  check('PATCH renomeia a sala', ren.ok);
+  let lst = await (await fetch(`${URL}/api/rooms`)).json();
+  check('a lista reflete o novo nome', lst.find((r) => r.id === tplRoom.id)?.name === 'tpl renomeada');
+  const gina = await newClient(browser, 'Gina', tplRoom.id);
+  await fetch(`${URL}/api/rooms/${tplRoom.id}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'ao vivo' }),
+  });
+  await gina.waitForFunction(() => document.getElementById('current-room').textContent === '# ao vivo', null, { timeout: 3000 });
+  check('rename propaga pro topbar em tempo real', true);
+  await fetch(`${URL}/api/rooms/${tplRoom.id}`, { method: 'DELETE' });
+  await gina.waitForFunction(() => location.pathname === '/' && !location.search, null, { timeout: 6000 });
+  check('excluir a sala manda quem está nela de volta pro lobby', true);
+  lst = await (await fetch(`${URL}/api/rooms`)).json();
+  check('sala excluída some da lista', !lst.find((r) => r.id === tplRoom.id));
+  await gina.close();
+
   console.log('# validação do servidor (entrada hostil)');
   const hostil = await alice.evaluate(async () => {
-    const ws = new WebSocket(`ws://${location.host}`);
+    const ws = new WebSocket(`ws://${location.host}/?room=principal`);
     await new Promise((r) => { ws.onopen = r; });
     ws.send(JSON.stringify({ type: 'paint', x: -5, y: 99999, color: 42 }));
     ws.send('lixo que não é json');

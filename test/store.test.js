@@ -11,6 +11,9 @@ import {
   loadState,
   saveSnapshot,
   repairLog,
+  saveTemplate,
+  loadTemplate,
+  clearTemplate,
 } from '../server/store.js';
 import { getPixel } from '../server/canvas.js';
 
@@ -26,6 +29,17 @@ test('appendPixel + readHistory faz round-trip preservando ordem', () => {
   appendPixel(store, a);
   appendPixel(store, b);
   assert.deepEqual(readHistory(store), [a, b]);
+  rmSync(store.dir, { recursive: true, force: true });
+});
+
+test('saveTemplate/loadTemplate/clearTemplate persistem e removem o template', () => {
+  const store = tempStore({ width: 4, height: 4 });
+  assert.equal(loadTemplate(store), null);
+  const data = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+  saveTemplate(store, data);
+  assert.deepEqual(loadTemplate(store), data);
+  clearTemplate(store);
+  assert.equal(loadTemplate(store), null);
   rmSync(store.dir, { recursive: true, force: true });
 });
 

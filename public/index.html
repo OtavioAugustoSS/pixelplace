@@ -8,49 +8,101 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header id="topbar">
-    <div id="logo">Pixel<span>Place</span></div>
-    <div id="coords">— , —</div>
-    <div id="online" title="usuários conectados"><span class="dot"></span><span id="online-count">0</span> online</div>
-    <input id="nick" maxlength="24" placeholder="seu nick" autocomplete="off">
-    <button id="btn-timelapse">⏱ Timelapse</button>
-  </header>
+  <!-- ===================== LOBBY ===================== -->
+  <section id="lobby" hidden>
+    <div class="lobby-inner">
+      <h1 class="lobby-logo">Pixel<span>Place</span></h1>
+      <p class="lobby-sub">salas colaborativas de pixel art em tempo real</p>
+      <label class="dalton-lobby" title="modo daltonismo (acessibilidade de cor)">👁 daltonismo: <select id="dalton-mode-lobby"></select></label>
 
-  <main id="stage">
-    <canvas id="board"></canvas>
-    <div id="tooltip" hidden></div>
-    <div id="conn-overlay" hidden><div class="conn-box">reconectando…</div></div>
-  </main>
+      <form id="create-room" autocomplete="off">
+        <div class="cr-row">
+          <input id="room-name" maxlength="24" placeholder="nome da nova sala" required>
+          <select id="room-size" title="tamanho do canvas">
+            <option value="256">256 × 256</option>
+            <option value="512" selected>512 × 512</option>
+            <option value="1000">1000 × 1000</option>
+          </select>
+          <button type="submit" id="create-btn">+ Criar sala</button>
+        </div>
+        <div class="cr-row cr-bg">
+          <span class="cr-label">cor de fundo:</span>
+          <div id="room-bg" class="bg-swatches"></div>
+        </div>
+        <p id="create-error" class="create-error" hidden></p>
+      </form>
 
-  <footer id="bottombar">
-    <div id="cooldown" hidden>
-      <div id="cooldown-fill"></div>
-      <span id="cooldown-text"></span>
+      <h2 class="rooms-title">Salas</h2>
+      <div id="room-list" class="room-list"></div>
     </div>
-    <div id="palette"></div>
-  </footer>
+  </section>
 
-  <div id="timelapse-modal" hidden>
-    <div class="tl-box">
-      <div class="tl-head">
-        <span>⏱ Timelapse do canvas</span>
-        <button id="tl-close">×</button>
+  <!-- ===================== JOGO ===================== -->
+  <div id="game" hidden>
+    <header id="topbar">
+      <a id="back-lobby" href="/" title="voltar às salas">←</a>
+      <div id="logo">Pixel<span>Place</span></div>
+      <div id="current-room" title="sala atual"></div>
+      <div id="coords">— , —</div>
+      <div id="online" title="usuários conectados"><span class="dot"></span><span id="online-count">0</span> online</div>
+      <input id="nick" maxlength="24" placeholder="seu nick" autocomplete="off">
+      <label id="dalton" title="modo daltonismo (acessibilidade de cor)">👁<select id="dalton-mode"></select></label>
+      <button id="btn-template">🖼 Template</button>
+      <button id="btn-timelapse">⏱ Timelapse</button>
+    </header>
+
+    <main id="stage">
+      <canvas id="board"></canvas>
+      <div id="tooltip" hidden></div>
+      <aside id="players" title="jogadores online" hidden></aside>
+      <div id="conn-overlay" hidden><div class="conn-box">reconectando…</div></div>
+    </main>
+
+    <footer id="bottombar">
+      <div id="cooldown" hidden>
+        <div id="cooldown-fill"></div>
+        <span id="cooldown-text"></span>
       </div>
-      <canvas id="tl-canvas"></canvas>
-      <div class="tl-controls">
-        <button id="tl-play">▶</button>
-        <input id="tl-slider" type="range" min="0" max="0" value="0">
-        <span id="tl-counter">0 / 0</span>
-        <div class="tl-speeds">
-          <button data-speed="1" class="active">1×</button>
-          <button data-speed="4">4×</button>
-          <button data-speed="16">16×</button>
+      <div id="palette"></div>
+      <div id="color-name" aria-live="polite"></div>
+    </footer>
+
+    <input type="file" id="template-file" accept="image/*" hidden>
+    <div id="template-ctl" hidden>
+      <div class="tc-row">
+        <span class="tc-label">🖼 template</span>
+        <label class="tc-field">opac. <input id="template-opacity" type="range" min="0" max="1" step="0.05" value="0.5" title="opacidade"></label>
+        <button id="template-clear">limpar</button>
+      </div>
+      <div id="template-adjust" class="tc-row" hidden>
+        <label class="tc-field">tam. <input id="template-size" type="range" min="0.1" max="1" step="0.02" value="1"></label>
+        <label class="tc-field">X <input id="template-x" type="range" min="0" max="1" step="0.01" value="0.5"></label>
+        <label class="tc-field">Y <input id="template-y" type="range" min="0" max="1" step="0.01" value="0.5"></label>
+      </div>
+    </div>
+
+    <div id="timelapse-modal" hidden>
+      <div class="tl-box">
+        <div class="tl-head">
+          <span>⏱ Timelapse do canvas</span>
+          <button id="tl-close">×</button>
+        </div>
+        <canvas id="tl-canvas"></canvas>
+        <div class="tl-controls">
+          <button id="tl-play">▶</button>
+          <input id="tl-slider" type="range" min="0" max="0" value="0">
+          <span id="tl-counter">0 / 0</span>
+          <div class="tl-speeds">
+            <button data-speed="1" class="active">1×</button>
+            <button data-speed="4">4×</button>
+            <button data-speed="16">16×</button>
+          </div>
         </div>
       </div>
     </div>
-  </div>
 
-  <div id="toast" hidden></div>
+    <div id="toast" hidden></div>
+  </div>
 
   <script type="module" src="app.js"></script>
 </body>

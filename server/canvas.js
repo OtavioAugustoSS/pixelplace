@@ -1,13 +1,25 @@
-// Paleta clássica do r/place (16 cores)
+// Paleta do PixelPlace (32 cores). As 16 primeiras são a paleta clássica do
+// r/place e NÃO podem ser reordenadas: os pixels gravados no disco referenciam
+// o índice da cor, então mexer na ordem remaparia arte já pintada.
 export const PALETTE = [
+  // clássicas (índices 0–15)
   '#ffffff', '#e4e4e4', '#888888', '#222222',
   '#ffa7d1', '#e50000', '#e59500', '#a06a42',
   '#e5d900', '#94e044', '#02be01', '#00d3dd',
   '#0083c7', '#0000ea', '#cf6ee4', '#820080',
+  // adicionais (índices 16–31): preto, vinho, carmim, vermelhão, âmbar, creme,
+  // teal, esmeralda, verde-limão, marinho, ciano-claro, índigo, periwinkle,
+  // rosa-choque, salmão e ocre
+  '#000000', '#6d001a', '#be0039', '#ff4500',
+  '#ffa800', '#fff8b8', '#00756f', '#00cc78',
+  '#7eed56', '#2450a4', '#51e9f4', '#493ac1',
+  '#6a5cff', '#de107f', '#ff99aa', '#9c6926',
 ];
 
-export function createCanvas(width = 256, height = 256) {
-  return { width, height, data: new Uint8Array(width * height) };
+export function createCanvas(width = 512, height = 512, fill = 0) {
+  const data = new Uint8Array(width * height);
+  if (fill) data.fill(fill); // cor de fundo da sala (0 = branco, o padrão)
+  return { width, height, data };
 }
 
 export function inBounds(canvas, x, y) {

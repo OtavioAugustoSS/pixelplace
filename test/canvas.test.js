@@ -9,18 +9,27 @@ import {
   decodeSnapshot,
 } from '../server/canvas.js';
 
-test('PALETTE tem 16 cores em formato #rrggbb', () => {
-  assert.equal(PALETTE.length, 16);
+test('PALETTE tem 32 cores em formato #rrggbb', () => {
+  assert.equal(PALETTE.length, 32);
   for (const color of PALETTE) {
     assert.match(color, /^#[0-9a-f]{6}$/);
   }
 });
 
-test('createCanvas padrão é 256x256 com todos os pixels na cor 0', () => {
+test('as 16 cores clássicas permanecem nos índices 0–15 (compat. com pixels salvos)', () => {
+  assert.deepEqual(PALETTE.slice(0, 16), [
+    '#ffffff', '#e4e4e4', '#888888', '#222222',
+    '#ffa7d1', '#e50000', '#e59500', '#a06a42',
+    '#e5d900', '#94e044', '#02be01', '#00d3dd',
+    '#0083c7', '#0000ea', '#cf6ee4', '#820080',
+  ]);
+});
+
+test('createCanvas padrão é 512x512 com todos os pixels na cor 0', () => {
   const c = createCanvas();
-  assert.equal(c.width, 256);
-  assert.equal(c.height, 256);
-  assert.equal(c.data.length, 256 * 256);
+  assert.equal(c.width, 512);
+  assert.equal(c.height, 512);
+  assert.equal(c.data.length, 512 * 512);
   assert.ok(c.data.every((v) => v === 0));
 });
 
@@ -29,6 +38,12 @@ test('createCanvas aceita dimensões customizadas', () => {
   assert.equal(c.width, 8);
   assert.equal(c.height, 4);
   assert.equal(c.data.length, 32);
+});
+
+test('createCanvas aceita cor de preenchimento inicial (fundo da sala)', () => {
+  const c = createCanvas(4, 4, 7);
+  assert.equal(c.data.length, 16);
+  assert.ok(c.data.every((v) => v === 7));
 });
 
 test('setPixel grava e getPixel lê de volta', () => {
@@ -50,7 +65,7 @@ test('setPixel rejeita coordenadas fora dos limites sem alterar o canvas', () =>
 
 test('setPixel rejeita cor fora da paleta', () => {
   const c = createCanvas(8, 8);
-  assert.equal(setPixel(c, 0, 0, 16), false);
+  assert.equal(setPixel(c, 0, 0, 32), false);
   assert.equal(setPixel(c, 0, 0, -1), false);
   assert.equal(setPixel(c, 0, 0, 1.5), false);
   assert.equal(setPixel(c, 0, 0, NaN), false);

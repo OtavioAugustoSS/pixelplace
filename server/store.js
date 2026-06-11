@@ -11,6 +11,7 @@ import {
   ftruncateSync,
   existsSync,
   statSync,
+  unlinkSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -22,7 +23,7 @@ import {
   decodeSnapshot,
 } from './canvas.js';
 
-export function createStore(dir, { width = 256, height = 256 } = {}) {
+export function createStore(dir, { width = 512, height = 512 } = {}) {
   mkdirSync(dir, { recursive: true });
   return {
     dir,
@@ -98,9 +99,29 @@ export function saveSnapshot(store, canvas, entryCount) {
   renameSync(tmp, store.snapPath);
 }
 
-export function loadState(store) {
+// Template (imagem de referência da sala): array de índices da paleta, mesmo
+// tamanho do canvas. Guardado em template.bin no diretório da sala.
+function templatePath(store) {
+  return join(store.dir, 'template.bin');
+}
+
+export function saveTemplate(store, data) {
+  writeFileSync(templatePath(store), Buffer.from(data));
+}
+
+export function loadTemplate(store) {
+  const p = templatePath(store);
+  return existsSync(p) ? new Uint8Array(readFileSync(p)) : null;
+}
+
+export function clearTemplate(store) {
+  const p = templatePath(store);
+  if (existsSync(p)) unlinkSync(p);
+}
+
+export function loadState(store, { fill = 0 } = {}) {
   const entries = readHistory(store);
-  let canvas = createCanvas(store.width, store.height);
+  let canvas = createCanvas(store.width, store.height, fill);
   let startIndex = 0;
 
   if (existsSync(store.snapPath)) {

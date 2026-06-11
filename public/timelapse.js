@@ -2,7 +2,7 @@ const $ = (id) => document.getElementById(id);
 
 let raf = null;
 
-export async function openTimelapse({ width, height, palette }) {
+export async function openTimelapse({ width, height, palette, roomId }) {
   const modal = $('timelapse-modal');
   const canvas = $('tl-canvas');
   const slider = $('tl-slider');
@@ -12,7 +12,7 @@ export async function openTimelapse({ width, height, palette }) {
   modal.hidden = false;
   counter.textContent = 'carregando…';
 
-  const entries = await (await fetch('/api/history')).json();
+  const entries = await (await fetch(`/api/history?room=${encodeURIComponent(roomId)}`)).json();
   const total = entries.length;
 
   canvas.width = width;
